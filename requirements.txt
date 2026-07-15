@@ -1,0 +1,16 @@
+# Kokoro voice-search — install into a fresh Python 3.10–3.12 venv (3.11 tested).
+# kokoro pulls in misaki, transformers, spaCy, phonemizer-fork, espeakng-loader,
+# num2words; resemblyzer pulls webrtcvad. espeak-ng ships via espeakng-loader
+# (no system install needed on most machines; see README for the fallback).
+
+torch>=2.4,<3
+kokoro==0.9.4
+misaki==0.9.4
+resemblyzer==0.1.4
+soundfile>=0.12
+librosa>=0.10
+scipy>=1.11
+numpy>=1.24,<2.3
+numba==0.60.*
+llvmlite==0.43.*
+cma>=3.3

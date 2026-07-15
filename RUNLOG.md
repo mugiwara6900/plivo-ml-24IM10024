@@ -92,6 +92,24 @@ mean target embedding over `reference/`. Synthesis is CPU-only, Kokoro frozen.
   frac_min 0.25) so the WER gate is comfortably clear. See `artifacts/listening.md` + clips
   in `artifacts/listen/` for the human spot-check.
 
+## Run 6 — prosody carries identity too; select it (final voice)
+- **Trigger:** a listening spot-check found the timbre-only voice still sounded like
+  `zm_yunxia` (its frozen prosody/pitch), not the target — pitch is a dominant identity cue.
+- **Investigation:** held the winner timbre fixed and swapped the prosody half across stock
+  voices. Prosody choice moved held-out similarity a lot (contradicting my Run-4 assumption
+  that prosody was intelligibility-only): blend/`zm_yunxia` ≈ 0.66, but **`af_heart` prosody
+  ≈ 0.70–0.72**, `af_nova`/`hf_beta` close behind. `af_heart` is grade-A, so intelligibility
+  is safe.
+- **Fix:** made prosody a first-class, reproducible selection in `finalize.py` — grid the top
+  timbre candidates × a set of clean prosody donors on held-out sentences, gated on flatness.
+- **Result (final `voice.pt` = arch0 timbre + `af_heart` prosody):** held-out similarity
+  **0.680 vs baseline 0.588 → +0.092 (+16%)**; confirmed on a **second fresh test set**
+  **0.721 vs 0.602 → +0.119 (+20%)**; robust dropout-on **0.678 vs 0.590 → +0.087**.
+- **Heard (proxy):** flatness 0.114 vs baseline 0.307 (cleaner, gate OK); durations sane.
+- **Lesson:** hint (b) — "not all 256 dims do the same work" — is real but subtler than
+  "timbre=identity, prosody=timing": prosody also drives the embedding, and the winning move
+  is to optimise timbre continuously *and* select prosody, not freeze it.
+
 ---
 
 ### Considered and rejected

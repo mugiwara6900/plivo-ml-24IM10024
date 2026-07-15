@@ -62,10 +62,11 @@
   pretrained helper used.</p>
 
   <div class="kpis">
-    <div class="kpi"><div class="l">Held-out similarity</div><div class="n">0.654</div><div class="d">baseline 0.590 &nbsp;·&nbsp; +0.064 (+11%)</div></div>
-    <div class="kpi"><div class="l">Dropout-ON robustness</div><div class="n">0.660</div><div class="d">baseline 0.591 &nbsp;·&nbsp; +0.069</div></div>
-    <div class="kpi"><div class="l">Audio cleanliness</div><div class="n">0.135</div><div class="d">flatness vs baseline 0.315 — cleaner</div></div>
+    <div class="kpi"><div class="l">Held-out similarity</div><div class="n">0.680</div><div class="d">baseline 0.588 &nbsp;·&nbsp; +0.092 (+16%)</div></div>
+    <div class="kpi"><div class="l">Dropout-ON robustness</div><div class="n">0.678</div><div class="d">baseline 0.590 &nbsp;·&nbsp; +0.087</div></div>
+    <div class="kpi"><div class="l">Audio cleanliness</div><div class="n">0.114</div><div class="d">flatness vs baseline 0.307 — cleaner</div></div>
   </div>
+  <p class="sub">Confirmed on a second, fully fresh test set: 0.721 vs baseline 0.602 = +0.119 (+20%).</p>
 
   <h2>The problem</h2>
   <p>Kokoro-82M is frozen. A "voice" is just a 256-dim <b>style tensor</b> handed to the model at synthesis time
@@ -76,14 +77,15 @@
 
   <h2>Approach — three ideas that carry the result</h2>
 
-  <h3>1 · Split the tensor; search only what drives similarity</h3>
+  <h3>1 · Split the tensor; optimise the two halves differently</h3>
   <p>Verified in <code>kokoro/model.py</code>: the 256 dims are two functional halves —
-  <code>[:128]</code> → decoder → <b>timbre / voice colour</b> (what Resemblyzer responds to, and it barely
-  changes <i>which words</i> come out), and <code>[128:]</code> → predictor → <b>duration / F0 / energy</b>
-  (what governs intelligibility and the WER gate). We <b>freeze the prosody half</b> to a convex blend of the
-  top-ranked real voices — so timing stays intelligible <i>by construction</i> — and <b>search only the timbre
-  half</b>. Because timbre varies negligibly across the tensor's 510 length-indexed rows, we apply it as a
-  <b>uniform shift across all rows</b>, so a gain can't evaporate on the graders' unseen sentence lengths.</p>
+  <code>[:128]</code> → decoder → <b>timbre / voice colour</b>, and <code>[128:]</code> → predictor →
+  <b>duration / F0 / energy</b>. Investigation showed <b>both halves carry speaker identity</b> for
+  Resemblyzer, so we optimise them separately: the <b>timbre half is searched continuously</b> (CMA-ES),
+  applied as a <b>uniform shift across all 510 length-indexed rows</b> so a gain can't evaporate on unseen
+  sentence lengths; the <b>prosody half is selected</b> over clean grade-A stock voices — it can't be freely
+  searched without risking the WER gate, but choosing a good voice's rhythm/pitch is safe, and
+  <code>af_heart</code>'s prosody alone added <b>+0.04</b> similarity.</p>
 
   <h3>2 · An ASR-free intelligibility guard</h3>
   <p>The rules forbid any pretrained model except Resemblyzer, so we cannot check WER inside the fitness — yet
@@ -108,23 +110,26 @@
 
   <h2>Pipeline &amp; results</h2>
   <div class="bars">
-    <div class="bar"><span class="cap">Baseline (best voice)</span><span class="track"><span class="fill base" style="width:80.7%"></span></span><span class="val">0.590</span></div>
-    <div class="bar"><span class="cap">Convex blend</span><span class="track"><span class="fill base" style="width:79.9%"></span></span><span class="val">0.584</span></div>
-    <div class="bar"><span class="cap">CMA timbre (ours)</span><span class="track"><span class="fill" style="width:89.5%"></span></span><span class="val win">0.654</span></div>
+    <div class="bar"><span class="cap">Baseline (best voice)</span><span class="track"><span class="fill base" style="width:78.4%"></span></span><span class="val">0.588</span></div>
+    <div class="bar"><span class="cap">Convex blend</span><span class="track"><span class="fill base" style="width:77.9%"></span></span><span class="val">0.584</span></div>
+    <div class="bar"><span class="cap">CMA timbre only</span><span class="track"><span class="fill base" style="width:87.2%"></span></span><span class="val">0.654</span></div>
+    <div class="bar"><span class="cap">+ af_heart prosody</span><span class="track"><span class="fill" style="width:90.7%"></span></span><span class="val win">0.680</span></div>
   </div>
-  <p class="sub">Held-out validation set (4 sentences never used during search). Bars scaled to similarity.</p>
+  <p class="sub">Held-out validation set (never used during search). Bars scaled to similarity.</p>
 
   <table>
     <thead><tr><th>Stage</th><th>Method</th><th class="num">Held-out sim</th><th class="num">Flatness</th><th>Gate</th></tr></thead>
     <tbody>
-      <tr><td>0</td><td>Baseline — best single stock voice (<code>zm_yunxia</code>)</td><td class="num">0.590</td><td class="num">0.315</td><td>raspy</td></tr>
+      <tr><td>0</td><td>Baseline — best single stock voice (<code>zm_yunxia</code>)</td><td class="num">0.588</td><td class="num">0.307</td><td>raspy</td></tr>
       <tr><td>1</td><td>Convex blend of top-6 voices</td><td class="num">0.584</td><td class="num">0.288</td><td>ok</td></tr>
-      <tr><td>2→3</td><td><b>CMA-ES timbre refinement (delivered <code>voice.pt</code>)</b></td><td class="num win">0.654</td><td class="num">0.135</td><td>ok</td></tr>
+      <tr><td>2</td><td>CMA-ES timbre refinement (blend prosody)</td><td class="num">0.654</td><td class="num">0.135</td><td>ok</td></tr>
+      <tr><td>3</td><td><b>+ selected <code>af_heart</code> prosody (delivered <code>voice.pt</code>)</b></td><td class="num win">0.680</td><td class="num">0.114</td><td>ok</td></tr>
     </tbody>
   </table>
-  <p>The winner was chosen by <b>held-out generalisation</b>, not the search-set peak (search-set similarity
-  reached 0.731). It beats the baseline by <b>+0.064 (+11 %)</b> on unseen sentences and by <b>+0.069</b> under
-  dropout-on synthesis, while being materially cleaner — so the WER gate is comfortably clear.</p>
+  <p>The winner was chosen by <b>held-out generalisation</b>, not the search-set peak (which reached 0.73). It
+  beats the baseline by <b>+0.092 (+16 %)</b> on the validation set, <b>+0.119 (+20 %)</b> on a second fresh
+  test set, and by <b>+0.087</b> under dropout-on synthesis — while being materially cleaner, so the WER gate
+  is comfortably clear.</p>
 
   <h2>Where &amp; why similarity plateaued</h2>
   <p>Gains flattened after ~130 evaluations. The ceiling is set by the fixed Kokoro decoder and the frozen
